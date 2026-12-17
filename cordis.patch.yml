@@ -1,0 +1,4 @@
+- insert:
+    - id: frontend-craft
+      name: '@local/frontend-craft'
+      config: {}
