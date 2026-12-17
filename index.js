@@ -1,7 +1,13 @@
 // Frontend Craft — Host plugin entry.
 // Registers three executable tools and one slash command. No network, no file writes.
 
-import { runAudit, validateTradeoff } from './audit.js';
+import {
+  runAudit,
+  validateTradeoff,
+  evaluationRubric,
+  runEvaluation,
+  EVAL_RUBRIC,
+} from './audit.js';
 import { getPreset } from './presets.js';
 
 const textBlock = (text) => [{ type: 'text', text }];
@@ -120,6 +126,56 @@ const presetsTool = {
   output: objectOutput,
 };
 
+// ---- Tool 4: independent evaluator (generator/evaluator pattern) -----------
+const evaluateTool = {
+  name: 'fc_evaluate',
+  description:
+    '独立设计评估工具，基于 Anthropic generator/evaluator 模式。必须在界面生成完成后调用，' +
+    '且必须由未参与生成的 Agent 在干净上下文中评估——生成者自评会可靠偏高，不能自己给自己打分。' +
+    '不传 scores 时为 rubric 模式：返回四维度评分标准与交给独立 subagent 的委派说明；' +
+    '传 scores 时为 score 模式：校验独立性、分数与证据完整性，按加权规则给出通过/需修改/不通过结论。' +
+    '四个维度：设计质量(高权重)、原创性(高权重)、工艺、功能性。',
+  parameters: {
+    type: 'object',
+    properties: {
+      target: { type: 'string', description: '被评估的界面 / 交付物描述' },
+      context: { type: 'string', description: '任务背景与用户目标' },
+      evaluator: {
+        type: 'string',
+        description: '评估者标识，例如 subagent:design-review；不能是生成者本人',
+      },
+      independent: {
+        type: 'boolean',
+        description: '评估者是否未参与生成；必须为 true',
+      },
+      scores: {
+        type: 'object',
+        description: '四维度评分；不传则返回 rubric 模式',
+        properties: {
+          design_quality: { type: 'object', description: '{score:1-5, evidence:string}' },
+          originality: { type: 'object', description: '{score:1-5, evidence:string}' },
+          craft: { type: 'object', description: '{score:1-5, evidence:string}' },
+          functionality: { type: 'object', description: '{score:1-5, evidence:string}' },
+        },
+      },
+    },
+    required: ['target'],
+  },
+  async execute(args) {
+    const a = args || {};
+    if (!a.scores || typeof a.scores !== 'object') {
+      return evaluationRubric(a.target, a.context || '');
+    }
+    return runEvaluation({
+      target: a.target,
+      evaluator: a.evaluator,
+      independent: a.independent,
+      scores: a.scores,
+    });
+  },
+  output: objectOutput,
+};
+
 // ---- Slash command --------------------------------------------------------
 const fcCommand = {
   name: 'fc',
@@ -132,7 +188,8 @@ const fcCommand = {
       '门禁：写任何 UI 代码前调用 fc_tradeoff_gate，逐项给出取舍决策与理由，通过后才能动手。',
       '阶段 1：逐区块生成，一次一个，等确认；四态（空/加载/错误/成功）齐全。',
       '阶段 2/3：每屏写完调用 fc_audit 扫视觉与交互候选问题，修复 error/warn。',
-      '阶段 4：真实浏览器按交付尺寸走完整任务流，数点击数与预算对比，用结论词判定，人工终审。',
+      '阶段 4：用 fc_evaluate 取 rubric，交给未参与生成的独立 subagent 按四维度打分后回传结论（禁止生成者自评）；',
+      '       再在真实浏览器按交付尺寸走完整任务流，数点击数与预算对比，人工终审。',
     ].join('\n');
     return { kind: 'success', text: guide };
   },
@@ -148,7 +205,7 @@ const STEERING = [
   '3) 先扫描并沿用项目已有设计系统与组件，不重造；',
   '4) 逐区块生成，一次一个；每屏写完调用 fc_audit，修复 error/warn；',
   '5) 交互遵循：状态进 URL、乐观更新、错误给出路、破坏性操作确认或 Undo、每屏有恢复路径；',
-  '6) 真实浏览器走查后用结论词判定，品牌与文案由人工终审。',
+  '6) 验收用 fc_evaluate 取 rubric 并交给独立 subagent 打分，生成者不得自评；品牌与文案由人工终审。',
   '纯后端任务不触发以上流程。',
 ].join('\n');
 
@@ -160,6 +217,7 @@ export function apply(ctx) {
       ctx.tools.register(tradeoffTool),
       ctx.tools.register(auditTool),
       ctx.tools.register(presetsTool),
+      ctx.tools.register(evaluateTool),
     ];
 
     const commands = ctx.get('commands');

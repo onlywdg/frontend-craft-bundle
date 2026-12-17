@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Frontend Craft",
-    "description": "Enforces a motivated, tradeoff-driven frontend workflow. Adds an information-tradeoff gate, an anti-slop visual and interaction auditor, and a design-direction knowledge base. Type /fc to start the workflow."
+    "description": "Enforces a motivated, tradeoff-driven frontend workflow: information-tradeoff gate, anti-slop audit, design-direction presets, and an independent four-dimension design evaluator that avoids self-evaluation bias. Type /fc to start."
   }
 }

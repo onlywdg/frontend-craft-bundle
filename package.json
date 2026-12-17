@@ -1,6 +1,6 @@
 {
   "name": "@onlywdg/frontend-craft",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Frontend Craft: information-tradeoff gate, visual anti-slop audit and design-direction presets for DSH",
   "license": "MIT",

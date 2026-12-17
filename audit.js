@@ -73,6 +73,34 @@ const VISUAL_RULES = [
     message: '可能的等宽小标签（eyebrow）',
     fix: '标题本身能说清就删掉；只在真实终端输出或编号场景使用',
   },
+  {
+    id: 'default-2026-cream-serif',
+    severity: 'warn',
+    pattern: /#(F4F1EA|faf8f4|FBF9F5)|Fraunces|Cormorant|陶土|terracotta|#D97757/i,
+    message: '2026 新默认值：暖奶油底 + 高反差衬线 + 陶土色',
+    fix: '这是躲紫渐变后最容易滑入的新聚类；按真实媒介与问题域另选方向，而非套用另一套模板',
+  },
+  {
+    id: 'default-2026-near-black',
+    severity: 'warn',
+    pattern: /#(0B0B0B|111111|111)\b|近黑|acid.green|荧光绿|朱红/i,
+    message: '2026 新默认值：近黑底 + 单一亮色点缀',
+    fix: '同样是新的统计均值；确认它匹配问题域，否则换一个方向',
+  },
+  {
+    id: 'default-2026-newspaper',
+    severity: 'info',
+    pattern: /newspaper|报纸|columns:\s*[23]|column-count|细线分栏/i,
+    message: '2026 新默认值：报纸式细线分栏',
+    fix: '若非内容阅读场景，避免把它当作通用版式默认值',
+  },
+  {
+    id: 'template-ornament',
+    severity: 'info',
+    pattern: /[A-Z][A-Za-z]*\s*·\s*[A-Z][A-Za-z]*|[A-Z]{2,}\s*[—–]\s*[A-Za-z]|→\s*<\/|\bWORD\s*—/i,
+    message: '模板装饰：中点分隔 / 大写标签 / 箭头后缀',
+    fix: '删除" A · B · C "、"WORD — 片段"、链接后的 → 等顺手装饰',
+  },
 ];
 
 const INTERACTION_RULES = [
@@ -224,5 +252,126 @@ export function validateTradeoff({ screen, task, budget, candidates }) {
     next: issues.length
       ? '补齐上述条目后重新调用本工具，通过后才允许开始写 UI 代码。'
       : '门禁通过。按选定的设计方向逐区块生成，每屏写完调用 fc_audit。',
+  };
+}
+
+// ---- Independent evaluator rubric (Anthropic generator/evaluator pattern) ----
+
+export const EVAL_RUBRIC = {
+  dimensions: [
+    {
+      key: 'design_quality',
+      label: '设计质量',
+      weight: 3,
+      high: true,
+      anchor: '整体是否协调统一、像一个完整作品而非零件拼凑；是否有独特的 mood 与 identity',
+    },
+    {
+      key: 'originality',
+      label: '原创性',
+      weight: 3,
+      high: true,
+      anchor: '是否有定制化的设计决策，还是模板 / 库默认 / AI slop 的堆砌',
+    },
+    {
+      key: 'craft',
+      label: '工艺',
+      weight: 1,
+      high: false,
+      anchor: '排版层级、间距一致性、色彩和谐度',
+    },
+    {
+      key: 'functionality',
+      label: '功能性',
+      weight: 1,
+      high: false,
+      anchor: '用户能否理解并使用，有没有清晰的下一步与恢复路径',
+    },
+  ],
+  scale: '每项 1–5 分，并为每个分数附具体证据（至少 10 字）',
+  verdictRule:
+    '两个高权重维度（设计质量 / 原创性）任一 ≤ 2 → 不通过；加权均分 ≥ 4 → 通过；其余 → 需修改',
+};
+
+export function evaluationRubric(target = '', context = '') {
+  return {
+    mode: 'rubric',
+    target,
+    context,
+    rubric: EVAL_RUBRIC,
+    independence: [
+      '重要：本评估必须由未参与生成该界面的 Agent 完成。',
+      '生成者自评会可靠地偏高——即使人类一眼看出平庸，Agent 也会自信夸赞自己的作品。',
+      '若你是生成者，请把本 rubric 连同源码交给一个全新的 subagent 评估，不要把分数填回给自己。',
+    ].join('\n'),
+    scoresShape: {
+      target: '被评估的界面 / 交付物',
+      evaluator: '评估者标识，例如 subagent:design-review',
+      independent: true,
+      scores: {
+        design_quality: { score: '1-5', evidence: '具体证据，至少 10 字' },
+        originality: { score: '1-5', evidence: '具体证据，至少 10 字' },
+        craft: { score: '1-5', evidence: '具体证据，至少 10 字' },
+        functionality: { score: '1-5', evidence: '具体证据，至少 10 字' },
+      },
+    },
+    next: '把以上 rubric 交给独立评估者；拿到分数后用 mode="score" 调用本工具得到结论。',
+  };
+}
+
+export function runEvaluation({ target, evaluator, independent, scores } = {}) {
+  const issues = [];
+  if (!target || typeof target !== 'string' || !target.trim()) {
+    issues.push('缺少 target（被评估对象）');
+  }
+  if (independent !== true) {
+    issues.push('independent 必须为 true：评估者必须未参与生成，禁止自评');
+  }
+  if (!evaluator || typeof evaluator !== 'string' || !evaluator.trim()) {
+    issues.push('缺少 evaluator（评估者标识）');
+  } else if (/^(self|me|author|generator|生成者|自己)$/i.test(evaluator.trim())) {
+    issues.push('evaluator 表明是生成者本人，违反独立性要求');
+  }
+
+  const s = scores && typeof scores === 'object' ? scores : {};
+  const parsed = {};
+  for (const d of EVAL_RUBRIC.dimensions) {
+    const item = s[d.key];
+    const score = item && Number(item.score);
+    if (!Number.isInteger(score) || score < 1 || score > 5) {
+      issues.push(`${d.label} 分数无效（须为 1–5 的整数）`);
+    }
+    if (!item || typeof item.evidence !== 'string' || item.evidence.trim().length < 10) {
+      issues.push(`${d.label} 缺少证据（至少 10 字，说明为何给这个分）`);
+    }
+    parsed[d.key] = score;
+  }
+
+  let weighted = null;
+  let verdict = 'incomplete';
+  if (issues.length === 0) {
+    const totalWeight = EVAL_RUBRIC.dimensions.reduce((sum, d) => sum + d.weight, 0);
+    weighted =
+      EVAL_RUBRIC.dimensions.reduce((sum, d) => sum + d.weight * parsed[d.key], 0) / totalWeight;
+    const highFail = EVAL_RUBRIC.dimensions.some((d) => d.high && parsed[d.key] <= 2);
+    verdict = highFail ? '不通过' : weighted >= 4 ? '通过' : '需修改';
+  }
+
+  return {
+    mode: 'score',
+    target: target || '',
+    evaluator: evaluator || '',
+    independent: independent === true,
+    verdict,
+    weightedScore: weighted === null ? null : Number(weighted.toFixed(2)),
+    dimensionScores: parsed,
+    issues,
+    rule: EVAL_RUBRIC.verdictRule,
+    next:
+      issues.length > 0
+        ? '评估表不完整或违反独立性，补齐后重新提交。'
+        : verdict === '通过'
+          ? '评估通过。品牌一致性、信息重点与文案语气仍需人工终审。'
+          : '评估未通过：把低分维度与证据交给生成者迭代，再由同一独立评估者复审。',
   };
 }
