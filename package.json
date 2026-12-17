@@ -1,9 +1,22 @@
 {
-  "name": "@local/frontend-craft",
+  "name": "@onlywdg/frontend-craft",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
-  "description": "Frontend Craft：信息取舍门禁 + 视觉反 slop 审计 + 设计方向知识库",
+  "description": "Frontend Craft: information-tradeoff gate, visual anti-slop audit and design-direction presets for DSH",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/onlywdg/frontend-craft-bundle.git"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "frontend",
+    "ui",
+    "design",
+    "anti-slop"
+  ],
   "engines": {
     "dsh": "^0.3.0-rc.3"
   },
