@@ -29,13 +29,13 @@
 
 需要 DSH `>= 0.3.0-rc.3`。
 
-### 方式一:Git 克隆
+### 方式一:插件git地址安装
 
 ```
-git clone https://github.com/onlywdg/frontend-craft-bundle.git
+https://github.com/onlywdg/frontend-craft-bundle.git
 ```
 
-然后在 DSH 的插件页面选择 **Add plugin → 本地目录**,选中克隆下来的 `frontend-craft-bundle` 目录。
+然后在 DSH 的插件页面选择 **Add plugin → https://github.com/onlywdg/frontend-craft-bundle.git
 
 ### 方式二:下载 ZIP
 
