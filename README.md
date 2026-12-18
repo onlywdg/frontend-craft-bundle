@@ -29,13 +29,17 @@
 
 需要 DSH `>= 0.3.0-rc.3`。
 
-在 DSH 的插件页面选择 **Add plugin**,填入包名:
+### 方式一:Git 克隆
 
 ```
-@onlywdg/frontend-craft
+git clone https://github.com/onlywdg/frontend-craft-bundle.git
 ```
 
-或让 Agent 调用 `install_bundle`,`target` 使用同一包名。
+然后在 DSH 的插件页面选择 **Add plugin → 本地目录**,选中克隆下来的 `frontend-craft-bundle` 目录。
+
+### 方式二:下载 ZIP
+
+在 GitHub 仓库页面点击 **Code → Download ZIP**,解压后同样在 **Add plugin → 本地目录** 选中解压出的 `frontend-craft-bundle` 目录。
 
 安装后对当前 profile 生效,跨会话、跨项目可用;不需要在每个项目里单独配置。
 
