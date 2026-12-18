@@ -1,4 +1,4 @@
-# @onlywdg/frontend-craft
+# @wangdinguo/frontend-craft
 
 把"前端视觉与交互质量"从一条**自觉遵守的规范**,变成一组**可执行的流程门禁 + 方法 + 知识库**。
 
