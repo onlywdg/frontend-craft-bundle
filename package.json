@@ -1,6 +1,6 @@
 {
   "name": "@wangdinguo/frontend-craft",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "description": "Frontend Craft: dual-mode create/refine UI method, information-tradeoff gate, static audit, real-browser verification gate, design presets and context-aware independent evaluation for DSH",
   "license": "MIT",
@@ -33,6 +33,7 @@
     "audit.js",
     "presets.js",
     "method.js",
+    "tier.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

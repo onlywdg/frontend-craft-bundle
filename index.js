@@ -1,5 +1,5 @@
 // Frontend Craft — Host plugin entry.
-// Registers six executable tools and one slash command. No network, no file writes.
+// Registers seven executable tools and one slash command. No network, no file writes.
 
 import {
   runAudit,
@@ -9,6 +9,7 @@ import {
 } from './audit.js';
 import { getPreset } from './presets.js';
 import { getMethod, validateVerification } from './method.js';
+import { getTierPlan, resolveTier, TIER_NAMES } from './tier.js';
 
 const textBlock = (text) => [{ type: 'text', text }];
 
@@ -17,6 +18,49 @@ const objectOutput = {
   render(_args, value) {
     return textBlock(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
   },
+};
+
+// Heavy tools are deferred so their schemas stay out of context until needed.
+const DEFER = { deferLoading: true };
+
+// ---- Tool 0: unified plan (fast path entry + merged startup context) -------
+const planTool = {
+  name: 'fc_plan',
+  description:
+    '前端任务统一起手式。一次调用即返回：执行档位(fast/standard/deep)、该档位的精简步骤、跳过项、' +
+    '以及按 mode 取回的方法要点——把原本需要 fc_method + 多步判断合并成一次调用。' +
+    '写任何 UI 代码前先调用本工具；日常小改动用 fast,常规用 standard,复杂/从零用 deep。' +
+    'tier 可传 auto,按 context 中的"快速/小改/仔细/从零"等措辞推断。',
+  parameters: {
+    type: 'object',
+    properties: {
+      tier: {
+        type: 'string',
+        enum: ['auto', 'fast', 'standard', 'deep'],
+        description: '执行档位:fast=快速小改,standard=常规(默认),deep=完整含独立评估；auto=按措辞推断',
+        default: 'auto',
+      },
+      mode: {
+        type: 'string',
+        enum: ['auto', 'create', 'refine'],
+        description: 'create=从零创作,refine=优化既有；auto=按 context 推断',
+        default: 'auto',
+      },
+      context: { type: 'string', description: '任务背景,例如"快速改一下这个按钮颜色"或"从零做一版发布会落地页"' },
+    },
+  },
+  async execute(args) {
+    const a = args || {};
+    const tierPlan = getTierPlan(a.tier || 'auto', a.mode || 'auto', a.context || '');
+    // Merge in only the method essentials for standard/deep (fast skips full method).
+    let method = null;
+    if (tierPlan.tier !== 'fast') {
+      const m = getMethod(a.mode || 'auto', a.context || '');
+      method = { mode: m.mode, title: m.title, premise: m.premise, steps: m.steps.map((s) => s.stage) };
+    }
+    return { ...tierPlan, method, availableTiers: TIER_NAMES };
+  },
+  output: objectOutput,
 };
 
 // ---- Tool 1: information tradeoff gate ------------------------------------
@@ -131,6 +175,7 @@ const presetsTool = {
 // ---- Tool 4: engagement method -------------------------------------------
 const methodTool = {
   name: 'fc_method',
+  ...DEFER,
   description:
     '前端优化/创作方法。开始任务前调用，按模式取回阶段、关键动作、出口条件、证据义务与反模式。' +
     'create=从零创作新界面；refine=优化/重做既有界面或沿用已有设计系统（把既有系统当资产，不换肤、不逼视觉求异）。' +
@@ -186,6 +231,7 @@ const verificationChecksSchema = {
 // ---- Tool 5: real-browser verification gate -------------------------------
 const verifyTool = {
   name: 'fc_verify',
+  ...DEFER,
   description:
     '真实浏览器验证门禁。完成界面并实际走查后调用，提交证据：至少 3 个不同宽度视口（含 ≥1280 与 ≤1024）、' +
     'loading/empty/error/success 四态（不适用可 n/a+理由，但 success 必须 pass）以及 8 项检查（primaryFlow/responsive 必须 pass，其余可 n/a+理由）。' +
@@ -241,8 +287,11 @@ const verifyTool = {
 // ---- Tool 6: independent evaluator (generator/evaluator pattern) -----------
 const evaluateTool = {
   name: 'fc_evaluate',
+  ...DEFER,
   description:
-    '独立设计评估工具（双模式），基于 Anthropic generator/evaluator 模式。必须在界面生成完成后调用，' +
+    '独立设计评估工具（双模式），基于 Anthropic generator/evaluator 模式。按需启用：仅在 deep 档或用户明确要求时调用，' +
+    'fast/standard 档默认跳过以节省时间与上下文开销。' +
+    '界面生成完成后调用，' +
     '且必须由未参与生成的 Agent 在干净上下文中评估——生成者自评会可靠偏高，不能自己给自己打分。' +
     'mode=create 面向从零创作：重设计质量与原创性；mode=refine 面向优化既有界面/沿用既有设计系统：重设计质量、工艺与功能性，' +
     '原创性降为低权重并改看业务定制（沿用成熟系统不扣分）。' +
@@ -302,37 +351,26 @@ const evaluateTool = {
 // ---- Slash command --------------------------------------------------------
 const fcCommand = {
   name: 'fc',
-  description: 'Frontend Craft：打印双模式前端工作流清单，供 Agent 按阶段执行',
+  description: 'Frontend Craft：打印三档工作流清单',
   handler() {
-    const refine = getMethod('refine');
-    const guide = [
-      '【Frontend Craft 工作流】',
-      '先定模式：create=从零创作新界面；refine=优化/重做既有界面或沿用已有设计系统。调用 fc_method(mode, context) 取完整阶段、动作与出口条件；全流程沿用同一 mode。',
-      '项目优先：读 AGENTS、既有已验收页面/组件、真实后端或数据契约。fc_presets 只提供参考参数（已有浅色业务后台优先 light，不把浅色系统硬套深色模板）；不要另起一套皮肤。',
-      '硬门禁：写任何 UI 代码前调用 fc_tradeoff_gate，逐项说明 keep/aggregate/collapse/drop 与理由；通过后才能动手。',
-      ...refine.steps.map(
-        (step) => `${step.stage}：${step.goal} 出口：${step.exitCriteria}`
-      ),
-      '验证：每屏 fc_audit 修复 error/warn；在真实浏览器至少 3 个不同宽度（含 ≥1280 与 ≤1024）走 loading/empty/error/success，留存截图/请求记录，用 fc_verify(mode) 提交证据并清零 gaps。',
-      '评审：用同一 mode 调 fc_evaluate 取 rubric，交未参与生成的独立 subagent 评分（禁止自评）；阻塞/low 分项修复后由同一评估者复审；品牌与文案人工终审。',
-    ].join('\n');
-    return { kind: 'success', text: guide };
+    const lines = ['【Frontend Craft 三档工作流】', '先调 fc_plan(tier, mode, context) 定档位与精简步骤。'];
+    for (const t of TIER_NAMES) {
+      const p = getTierPlan(t);
+      lines.push(`${t}（${p.label}）：${p.steps.length} 步 | 独立评估=${p.tools.evaluation} | 验证=${p.tools.verify} | ${p.intent}`);
+    }
+    lines.push('默认 standard；fast=快速小改，deep=完整含独立评估。写码前必过 fc_tradeoff_gate。');
+    return { kind: 'success', text: lines.join('\n') };
   },
 };
 
 // ---- Compact always-on steering ------------------------------------------
-// Short on purpose: mirrors Anthropic's finding that a compact, targeted
-// prompt steers better than a long list of prohibitions.
+// Progressive disclosure: only the trigger + entry point stay resident.
+// Full workflow is loaded on demand via fc_plan (mirrors Anthropic/MCP
+// guidance that a small, stable prefix keeps prompt cache warm and context lean).
 const STEERING = [
-  '[Frontend Craft] 当任务涉及创建/重做/审查/打磨任何前端界面（网站、落地页、仪表盘、后台、组件、表单、设置页、引导、空状态）时：',
-  '1) 先定模式：create=从零创作；refine=优化/重做既有界面或沿用已有设计系统。调用 fc_method(mode, context) 取阶段、出口条件与证据义务，后续 fc_verify/fc_evaluate 沿用同一 mode。',
-  '2) 先沿用再改造：读项目 AGENTS、既有已验收页面/组件与真实后端或数据契约；提取既有 tokens 与家族。fc_presets 只补参考（已有浅色业务后台优先 light，不把浅色系统硬套成深色模板）；同层表面成组改，不换肤、不只改被圈出的一张卡。',
-  '3) 写任何 UI 代码前调用 fc_tradeoff_gate，逐项给 keep/aggregate/collapse/drop 与理由；拒绝数据平铺，预算不够先删重复说明/折叠明细，不先缩字号。',
-  '4) 逐区块实现、一次一个；每屏写完调用 fc_audit 修复 error/warn（静态候选，需人工确认）。',
-  '5) 交互不变量：仅可分享的筛选/分页进 URL；局部页签用组件状态，先确认路由不会整页重挂载；异步写前当前对象已成功读取，加载/失败/切换时禁写并清旧值、给原因与重试；空态≠失败态，失败不伪装 0；破坏操作有确认或撤销。',
-  '6) 真实浏览器多尺寸/多态走查（至少 3 个不同宽度、含紧凑端与弹窗），核对标签/单位/Mock 与真实来源口径一致；用 fc_verify 提交视口、四态与检查证据，工具不替代人工抽查截图/日志。',
-  '7) 用同一 mode 调 fc_evaluate 取 rubric 并交未参与生成的独立 subagent 评分，生成者不得自评；低分项修复后由同一评估者复审；品牌与文案人工终审。',
-  '纯后端任务不触发以上流程。',
+  '[Frontend Craft] 前端任务（创建/重做/审查/打磨界面、组件、表单、设置页、空状态等）时：先调 fc_plan(tier, mode, context) 定档位与精简步骤。',
+  'tier: fast=快速小改(仅取舍门禁+一次审计),standard=常规(+真实浏览器验证，默认),deep=完整(+独立评估)。',
+  '写 UI 代码前必过 fc_tradeoff_gate；沿用既有设计系统与 tokens，不换肤。纯后端任务不触发。',
 ].join('\n');
 
 export const inject = ['tools'];
@@ -340,6 +378,7 @@ export const inject = ['tools'];
 export function apply(ctx) {
   ctx.effect(() => {
     const off = [
+      ctx.tools.register(planTool),
       ctx.tools.register(tradeoffTool),
       ctx.tools.register(auditTool),
       ctx.tools.register(presetsTool),
