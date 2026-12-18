@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Frontend Craft",
-    "description": "Enforces a motivated, tradeoff-driven frontend workflow: information-tradeoff gate, anti-slop audit, design-direction presets, and an independent four-dimension design evaluator that avoids self-evaluation bias. Type /fc to start."
+    "description": "Enforces a dual-mode, executable frontend workflow: fc_method separates greenfield create from refine-existing-system work; information-tradeoff gate before UI code, static audit per screen, real-browser verification via fc_verify (multiple viewports, four states, 8 checks), and context-aware independent evaluation (refine prioritizes craft and functionality instead of forcing visual novelty). Includes six design-direction presets with light B2B reference parameters. Type /fc to start."
   }
 }

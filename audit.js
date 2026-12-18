@@ -1,8 +1,39 @@
 // Pure, dependency-free static audit engine for Frontend Craft.
-// All checks are heuristic: they flag candidate patterns for human confirmation,
-// never claim a violation with certainty.
+// All static checks are heuristic: they flag candidate patterns for human
+// confirmation, never claim a violation with certainty.
+
+import { resolveMode } from './method.js';
 
 const VISUAL_RULES = [
+  {
+    id: 'heavy-dark-gradient',
+    severity: 'warn',
+    message: '浅色界面中出现大面积深色渐变块（深海军蓝 / 近黑）',
+    fix: '先确认它是否服务真实深色媒介（视频、终端）；浅色后台应提亮为浅蓝渐变或浅色底+深字，深色只留给真实画面。',
+    evaluate(source) {
+      const hits = [];
+      for (const [i, line] of String(source).split(/\r?\n/).entries()) {
+        const gradients = line.match(/(?:linear|radial)-gradient\([^;\n]*/gi) || [];
+        for (const gradient of gradients) {
+          const colors = gradient.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+          const dark = colors.some((hex) => relativeLuminance(hex) < 0.06);
+          if (dark) {
+            hits.push({ line: i + 1, text: line.trim().slice(0, 160) });
+            break;
+          }
+        }
+        if (hits.length >= 2) break;
+      }
+      return hits;
+    },
+  },
+  {
+    id: 'tiny-type',
+    severity: 'info',
+    pattern: /font-size\s*:\s*(?:[0-9]|10(?:\.\d+)?)px|text-\[(?:[0-9]|10(?:\.\d+)?)px\]/i,
+    message: '存在 10.5px 及以下的极小字号',
+    fix: '单个状态胶囊可例外；正文/关键元信息保持 ≥11.5–12px，通过删重复说明和压缩留白腾空间，不要把辅助字越缩越小。',
+  },
   {
     id: 'purple-gradient',
     severity: 'error',
@@ -105,11 +136,31 @@ const VISUAL_RULES = [
 
 const INTERACTION_RULES = [
   {
+    id: 'route-tab-remount',
+    severity: 'warn',
+    message: '页签切换看起来依赖路由 query，可能触发整页重挂载与重复请求',
+    fix: '先确认 router-view 是否以 route.fullPath 为 key。若是，工作区页签改用组件内 ref，只切换本地状态；只有筛选/分页等需要分享的状态才进 URL。',
+    evaluate(source) {
+      const text = String(source);
+      const usesTabQuery = /\broute\.query\.tab\b|\bquery\.tab\b|searchParams\.set\(\s*['"]tab['"]/i.test(text);
+      const touchesRoute = /\brouter\.(replace|push)\s*\(|\bhistory\.(pushState|replaceState)\s*\(/i.test(text);
+      if (!usesTabQuery || !touchesRoute) return [];
+      const hits = [];
+      for (const [i, line] of text.split(/\r?\n/).entries()) {
+        if (/route\.query\.tab|query\.tab|router\.(replace|push)|history\.(pushState|replaceState)/i.test(line)) {
+          hits.push({ line: i + 1, text: line.trim().slice(0, 160) });
+        }
+        if (hits.length >= 2) break;
+      }
+      return hits;
+    },
+  },
+  {
     id: 'disabled-submit',
     severity: 'warn',
     pattern: /disabled\s*=\s*\{[^}]*(length|!\w+|isValid|valid)/i,
     message: '提交按钮被提前禁用',
-    fix: '不提前禁用提交按钮；保持可点并只给验证反馈',
+    fix: '表单校验不要提前禁用提交；仅在加载中、当前对象未成功读取或无权限等真实约束下禁用写操作，并同时给出原因/重试路径。',
   },
   {
     id: 'alert-error',
@@ -126,12 +177,20 @@ const INTERACTION_RULES = [
     fix: '不拦截粘贴、不拦截用户输入；只给验证反馈',
   },
   {
+    id: 'failure-recovery-missing',
+    severity: 'info',
+    pattern: /\bcatch\s*(?:\([^)]*\))?\s*\{|\.catch\s*\(/,
+    absence: /重试|重新读取|重新查询|恢复|retry|retryable|ElMessage\.error|ElMessage\.warning|error\s*[:=]/i,
+    message: '存在异步失败捕获，但未见错误提示或恢复动作',
+    fix: '失败要有原因和下一步（重试/重置/返回）；写配置前先成功读取当前对象，读取失败要清旧值并用中性占位，不要伪装成 0 条空态。',
+  },
+  {
     id: 'url-state-missing',
     severity: 'info',
-    pattern: /\b(filter|tab|page|筛选|分页|展开)\b/i,
+    pattern: /\b(filter|pageNo|page|keyword|筛选|分页|展开)\b/i,
     absence: /\b(URLSearchParams|searchParams|useSearchParams|history\.|router\.|\?\w+=)/,
-    message: '存在筛选 / Tab / 分页，但未见状态进 URL 的迹象',
-    fix: '让筛选、Tab、分页、展开面板都能深链，支持分享和浏览器前进后退',
+    message: '存在筛选 / 分页 / 展开等可分享状态，但未见进 URL 的迹象',
+    fix: '仅把筛选、分页、展开等需要分享/刷新恢复的状态放 URL；先确认路由变化不会重挂载整页。局部工作区页签保留本地状态，不要强塞 URL。',
   },
   {
     id: 'no-empty-state',
@@ -160,6 +219,23 @@ function collectEvidence(source, rule) {
   return hits;
 }
 
+function relativeLuminance(input) {
+  let hex = String(input || '').replace('#', '');
+  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  if (hex.length === 8) hex = hex.slice(0, 6);
+  if (hex.length !== 6 || /[^0-9a-f]/i.test(hex)) return 1;
+  const rgb = [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  const linear = rgb.map((value) =>
+    value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4),
+  );
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function evidenceFor(source, rule) {
+  if (typeof rule.evaluate === 'function') return rule.evaluate(source) || [];
+  return collectEvidence(source, rule);
+}
+
 export function runAudit(source, focus = 'all') {
   const text = typeof source === 'string' ? source : '';
   const groups = [];
@@ -168,7 +244,7 @@ export function runAudit(source, focus = 'all') {
 
   const findings = [];
   for (const rule of groups) {
-    const evidence = collectEvidence(text, rule);
+    const evidence = evidenceFor(text, rule);
     if (evidence.length) {
       findings.push({
         severity: rule.severity,
@@ -256,49 +332,115 @@ export function validateTradeoff({ screen, task, budget, candidates }) {
 }
 
 // ---- Independent evaluator rubric (Anthropic generator/evaluator pattern) ----
+// The rubric is mode-aware. Greenfield work rewards a distinct design identity;
+// refining an accepted system rewards inheritance, craft and operational
+// correctness instead of forcing visual novelty.
 
-export const EVAL_RUBRIC = {
-  dimensions: [
-    {
-      key: 'design_quality',
-      label: '设计质量',
-      weight: 3,
-      high: true,
-      anchor: '整体是否协调统一、像一个完整作品而非零件拼凑；是否有独特的 mood 与 identity',
-    },
-    {
-      key: 'originality',
-      label: '原创性',
-      weight: 3,
-      high: true,
-      anchor: '是否有定制化的设计决策，还是模板 / 库默认 / AI slop 的堆砌',
-    },
-    {
-      key: 'craft',
-      label: '工艺',
-      weight: 1,
-      high: false,
-      anchor: '排版层级、间距一致性、色彩和谐度',
-    },
-    {
-      key: 'functionality',
-      label: '功能性',
-      weight: 1,
-      high: false,
-      anchor: '用户能否理解并使用，有没有清晰的下一步与恢复路径',
-    },
-  ],
-  scale: '每项 1–5 分，并为每个分数附具体证据（至少 10 字）',
-  verdictRule:
-    '两个高权重维度（设计质量 / 原创性）任一 ≤ 2 → 不通过；加权均分 ≥ 4 → 通过；其余 → 需修改',
+const EVAL_SCALE = '每项 1–5 分，并为每个分数附具体证据（至少 10 字）';
+
+export const EVAL_RUBRICS = {
+  create: {
+    key: 'create',
+    label: '创作模式：从零生成新界面',
+    dimensions: [
+      {
+        key: 'design_quality',
+        label: '设计质量',
+        weight: 3,
+        high: true,
+        anchor:
+          '整体是否协调统一、像一个完整作品而非零件拼凑；是否有清晰设计主张与适配问题域的 identity，主任务一眼可理解',
+      },
+      {
+        key: 'originality',
+        label: '原创性',
+        weight: 3,
+        high: true,
+        anchor:
+          '是否有定制化的设计决策，还是模板 / 库默认 / AI slop 的堆砌；原创不等于装饰堆叠',
+      },
+      {
+        key: 'craft',
+        label: '工艺',
+        weight: 1,
+        high: false,
+        anchor:
+          '排版层级、间距一致性、色彩和谐；真实字号与对比度可读，控件/弹窗/表格在目标视口不裁切，主题变量作用域正确',
+      },
+      {
+        key: 'functionality',
+        label: '功能性',
+        weight: 1,
+        high: false,
+        anchor:
+          '用户能否理解并使用，下一步与恢复路径是否清晰；空态与失败态可区分，异步写有就绪前提，危险操作有确认或撤销，数据文案与真实来源一致',
+      },
+    ],
+    scale: EVAL_SCALE,
+    verdictRule:
+      '两个高权重维度（设计质量 / 原创性）任一 ≤ 2 → 不通过；加权均分 ≥ 4 → 通过；其余 → 需修改',
+  },
+  refine: {
+    key: 'refine',
+    label: '精修模式：优化既有界面 / 沿用既有设计系统',
+    dimensions: [
+      {
+        key: 'design_quality',
+        label: '设计质量',
+        weight: 3,
+        high: true,
+        anchor:
+          '是否与既有系统同族、延续其层级与密度，同时解决本次指出的具体痛点；整体协调而非另起一套风格',
+      },
+      {
+        key: 'originality',
+        label: '原创性',
+        weight: 1,
+        high: false,
+        anchor:
+          '沿用成熟设计系统不扣分；看是否基于本业务任务做出具体的信息组织、交互与信息取舍，而非模板套壳或为不同而不同',
+      },
+      {
+        key: 'craft',
+        label: '工艺',
+        weight: 2,
+        high: true,
+        anchor:
+          '同族表面（主卡/弹窗/状态/标签/按钮）成组一致；真实字号、对比与控件尺寸可读可点；弹窗/表格/多视口不裁切、无孤字或溢出，作用域正确',
+      },
+      {
+        key: 'functionality',
+        label: '功能性',
+        weight: 2,
+        high: true,
+        anchor:
+          '加载/空/失败/成功/权限可区分，空≠失败，失败不伪装 0 并给重试；异步写前对象已读取就绪，失败或切换时禁写并清旧值；局部页签不因路由重挂载重复请求；汇总标签/单位/Mock 对齐真实来源；破坏操作确认或可撤销',
+      },
+    ],
+    scale: EVAL_SCALE,
+    verdictRule:
+      '高权重维度（设计质量 / 工艺 / 功能性）任一 ≤ 2 → 不通过；加权均分 ≥ 4 → 通过；其余 → 需修改（原创性为低权重，不单独一票否决）',
+  },
 };
 
-export function evaluationRubric(target = '', context = '') {
+// Backward-compatible default export: older callers read the create rubric.
+export const EVAL_RUBRIC = EVAL_RUBRICS.create;
+
+export function getRubric(mode = 'auto', ...hints) {
+  return EVAL_RUBRICS[resolveMode(mode, ...hints)];
+}
+
+export function evaluationRubric(target = '', context = '', mode = 'auto') {
+  const resolved = resolveMode(mode, target, context);
+  const rubric = EVAL_RUBRICS[resolved];
   return {
     mode: 'rubric',
+    evaluationMode: resolved,
+    modeLabel: rubric.label,
     target,
     context,
-    rubric: EVAL_RUBRIC,
+    rubric,
+    weights: Object.fromEntries(rubric.dimensions.map((d) => [d.key, d.weight])),
     independence: [
       '重要：本评估必须由未参与生成该界面的 Agent 完成。',
       '生成者自评会可靠地偏高——即使人类一眼看出平庸，Agent 也会自信夸赞自己的作品。',
@@ -308,6 +450,7 @@ export function evaluationRubric(target = '', context = '') {
       target: '被评估的界面 / 交付物',
       evaluator: '评估者标识，例如 subagent:design-review',
       independent: true,
+      mode: resolved,
       scores: {
         design_quality: { score: '1-5', evidence: '具体证据，至少 10 字' },
         originality: { score: '1-5', evidence: '具体证据，至少 10 字' },
@@ -315,11 +458,13 @@ export function evaluationRubric(target = '', context = '') {
         functionality: { score: '1-5', evidence: '具体证据，至少 10 字' },
       },
     },
-    next: '把以上 rubric 交给独立评估者；拿到分数后用 mode="score" 调用本工具得到结论。',
+    next: `把以上 ${resolved} 模式 rubric 交给独立评估者；回传分数时原样传 mode="${resolved}" 与 context，调用本工具得到结论。`,
   };
 }
 
-export function runEvaluation({ target, evaluator, independent, scores } = {}) {
+export function runEvaluation({ target, evaluator, independent, scores, mode, context } = {}) {
+  const resolved = resolveMode(mode, target, context);
+  const rubric = EVAL_RUBRICS[resolved];
   const issues = [];
   if (!target || typeof target !== 'string' || !target.trim()) {
     issues.push('缺少 target（被评估对象）');
@@ -335,7 +480,7 @@ export function runEvaluation({ target, evaluator, independent, scores } = {}) {
 
   const s = scores && typeof scores === 'object' ? scores : {};
   const parsed = {};
-  for (const d of EVAL_RUBRIC.dimensions) {
+  for (const d of rubric.dimensions) {
     const item = s[d.key];
     const score = item && Number(item.score);
     if (!Number.isInteger(score) || score < 1 || score > 5) {
@@ -350,23 +495,26 @@ export function runEvaluation({ target, evaluator, independent, scores } = {}) {
   let weighted = null;
   let verdict = 'incomplete';
   if (issues.length === 0) {
-    const totalWeight = EVAL_RUBRIC.dimensions.reduce((sum, d) => sum + d.weight, 0);
+    const totalWeight = rubric.dimensions.reduce((sum, d) => sum + d.weight, 0);
     weighted =
-      EVAL_RUBRIC.dimensions.reduce((sum, d) => sum + d.weight * parsed[d.key], 0) / totalWeight;
-    const highFail = EVAL_RUBRIC.dimensions.some((d) => d.high && parsed[d.key] <= 2);
+      rubric.dimensions.reduce((sum, d) => sum + d.weight * parsed[d.key], 0) / totalWeight;
+    const highFail = rubric.dimensions.some((d) => d.high && parsed[d.key] <= 2);
     verdict = highFail ? '不通过' : weighted >= 4 ? '通过' : '需修改';
   }
 
   return {
     mode: 'score',
+    evaluationMode: resolved,
+    modeLabel: rubric.label,
     target: target || '',
     evaluator: evaluator || '',
     independent: independent === true,
     verdict,
     weightedScore: weighted === null ? null : Number(weighted.toFixed(2)),
     dimensionScores: parsed,
+    weights: Object.fromEntries(rubric.dimensions.map((d) => [d.key, d.weight])),
     issues,
-    rule: EVAL_RUBRIC.verdictRule,
+    rule: rubric.verdictRule,
     next:
       issues.length > 0
         ? '评估表不完整或违反独立性，补齐后重新提交。'

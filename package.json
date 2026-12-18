@@ -1,9 +1,12 @@
 {
   "name": "@onlywdg/frontend-craft",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "type": "module",
-  "description": "Frontend Craft: information-tradeoff gate, visual anti-slop audit and design-direction presets for DSH",
+  "description": "Frontend Craft: dual-mode create/refine UI method, information-tradeoff gate, static audit, real-browser verification gate, design presets and context-aware independent evaluation for DSH",
   "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/onlywdg/frontend-craft-bundle.git"
@@ -29,6 +32,7 @@
     "index.js",
     "audit.js",
     "presets.js",
+    "method.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
