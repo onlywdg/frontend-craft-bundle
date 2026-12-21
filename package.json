@@ -1,6 +1,6 @@
 {
   "name": "@wangdinguo/frontend-craft",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "description": "Frontend Craft: dual-mode create/refine UI method, information-tradeoff gate, static audit, real-browser verification gate, design presets and context-aware independent evaluation for DSH",
   "license": "MIT",
