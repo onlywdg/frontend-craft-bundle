@@ -124,7 +124,7 @@ const auditTool = {
   description:
     '视觉与交互反 slop 审计。每写完一个界面区块/页面后调用，把源码文本传进来。' +
     '机器扫描紫渐变、浅色后台中的深色大块、过小字号、Inter、假遥测、表演文案、卡片套娃、emoji、提前禁用提交、' +
-    '路由驱动的页签重挂载、失败态缺恢复、可分享状态未进 URL、缺空态等候选问题，' +
+    '路由驱动的页签重挂载、失败态缺恢复、可分享状态未进 URL、缺空态、内部实现泄漏（字段名/接口路径/调试数据/思考标注进 UI）等候选问题，' +
     '返回带行号与修复建议的结构化清单。静态启发式，只提示候选问题，需人工确认，不能替代真实浏览器走查。',
   parameters: {
     type: 'object',
@@ -223,7 +223,7 @@ const verificationChecksSchema = {
     failureRecovery: { ...checkEntrySchema, description: '空≠失败，失败有原因+重试，旧值清除，不伪装 0' },
     asyncWrite: { ...checkEntrySchema, description: '异步写前对象已成功读取；未就绪禁写，保存内再守卫' },
     stateLocation: { ...checkEntrySchema, description: '仅可分享筛选/分页进 URL，局部页签用组件态，无重挂载重复请求' },
-    dataSemantics: { ...checkEntrySchema, description: '标签/单位/计数/Mock 对齐真实后端或数据契约' },
+    dataSemantics: { ...checkEntrySchema, description: '标签/单位/计数/Mock 对齐真实后端；文案为业务语言，无字段名/接口路径/调试数据/思考标注' },
     destructiveActions: { ...checkEntrySchema, description: '破坏操作有确认或撤销，后果明确' },
   },
 };
@@ -370,7 +370,7 @@ const fcCommand = {
 const STEERING = [
   '[Frontend Craft] 前端任务（创建/重做/审查/打磨界面、组件、表单、设置页、空状态等）时：先调 fc_plan(tier, mode, context) 定档位与精简步骤。',
   'tier: fast=快速小改(仅取舍门禁+一次审计),standard=常规(+真实浏览器验证，默认),deep=完整(+独立评估)。',
-  '写 UI 代码前必过 fc_tradeoff_gate；沿用既有设计系统与 tokens，不换肤。纯后端任务不触发。',
+  '写 UI 代码前必过 fc_tradeoff_gate；沿用既有设计系统与 tokens，不换肤。文案只说用户语言，字段/接口/调试/思考标注不进页面。纯后端任务不触发。',
 ].join('\n');
 
 export const inject = ['tools'];

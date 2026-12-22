@@ -84,6 +84,26 @@ test('catch without recovery is flagged; explicit error + retry passes', () => {
   assert.ok(!ruleIds(recovered).includes('failure-recovery-missing'))
 })
 
+test('internal implementation leaking into UI copy is flagged; business language passes', () => {
+  const leaked = runAudit(
+    [
+      '<el-table-column label="create_time" />',
+      '<span>这里需要对接后端接口，TODO 改成真实数据</span>',
+      '<div>接口地址：/api/v1/orders</div>',
+      '<p>{JSON.stringify(formData)}</p>',
+    ].join('\n'),
+    'all',
+  )
+  assert.ok(ruleIds(leaked).includes('internal-leak'))
+  assert.equal(leaked.findings.find((item) => item.rule === 'internal-leak').severity, 'error')
+
+  const clean = runAudit(
+    ['<el-table-column label="创建时间" />', '<span>提交后 3 个工作日内审核</span>'].join('\n'),
+    'all',
+  )
+  assert.ok(!ruleIds(clean).includes('internal-leak'))
+})
+
 test('tradeoff gate still requires real reduction and a budget', () => {
   assert.equal(
     validateTradeoff({

@@ -95,7 +95,37 @@ const VISUAL_RULES = [
     severity: 'error',
     pattern: /\b(100%\s+client-side|built\s+with|powered\s+by|no\s+mocks?|processed\s+locally)\b/i,
     message: '技术栈 / 架构 / 实现细节泄漏到用户文案',
-    fix: '删除所有面向用户的技术栈、架构、prompt 痕迹',
+    fix: '删除所有面向用户的技术栈、架构、prompt 痕迹。',
+  },
+  {
+    id: 'internal-leak',
+    severity: 'error',
+    message: '内部实现泄漏到用户文案：接口字段名 / 请求参数、调试数据或业务思考标注被渲染到界面',
+    fix:
+      '面向用户只呈现业务语言：把 userId / create_time 等字段映射成"用户 ID""创建时间"，不展示 /api 路径与 JSON 原文；' +
+      'TODO / 待对接 / 模拟数据 / 这里需要… 等开发标注只留在代码注释或文档，不进 UI；调试信息不渲染给用户。',
+    evaluate(source) {
+      const text = String(source);
+      const lines = text.split(/\r?\n/);
+      const hits = [];
+      // 业务思考标注 / 开发备注泄漏到界面文案
+      const annotation = /TODO|FIXME|HACK|XXX|待对接|待补充|待替换|模拟数据|假数据|临时数据|占位符|先写死|写死|演示用|测试数据|接口返回|后端返回|请求参数|响应参数|这里(?:需要|应该|要|先)|注[：:][^\n]*(?:接口|后端|字段|mock)/i;
+      // 后端字段名直接当作可见 label / title / placeholder
+      const fieldAsLabel = /(?:label|title|placeholder|aria-label)\s*=\s*["'`](?:[a-z]+[A-Z]\w*|[a-z]+_[a-z_]+)["'`]/;
+      // 中文文案里紧跟原始字段名
+      const fieldInline = /[\u4e00-\u9fa5][：:]\s*[a-z]+_[a-z_]+/;
+      // 调试数据直接渲染
+      const rawDump = /JSON\.stringify\s*\(|\{\{\s*\w+\s*\}\}/;
+      // 接口路径 / 地址作为可见文案
+      const apiVisible = /(?:接口|地址|请求|api)\s*(?:地址|路径|path|url)?\s*[：:][^\n]*["'`]?\s*\/?(?:api|v\d)\//i;
+      for (let i = 0; i < lines.length && hits.length < 2; i++) {
+        const line = lines[i];
+        if (annotation.test(line) || fieldAsLabel.test(line) || fieldInline.test(line) || rawDump.test(line) || apiVisible.test(line)) {
+          hits.push({ line: i + 1, text: line.trim().slice(0, 160) });
+        }
+      }
+      return hits;
+    },
   },
   {
     id: 'eyebrow',

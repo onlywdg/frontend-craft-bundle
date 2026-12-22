@@ -24,6 +24,7 @@
 3. **只照理想截图验收** —— `fc_audit` 抓源码里的候选 slop 与常见交互坑;`fc_verify` 要求提交真实浏览器的多宽度、四态与检查证据,缺项或 fail 不通过。
 4. **原创性误伤既有系统** —— `fc_evaluate` 按模式切换权重:refine 下工艺、功能性升为高权重,原创性降为低权重并改看业务定制与信息取舍。
 5. **自评偏差** —— 评估必须交给未参与生成的独立 Agent,生成者不得自评。
+6. **内部实现泄漏 / 重"AI 味"** —— 方法与反模式明确"界面只说用户语言":字段名、接口路径、请求参数、调试数据和 TODO / 待对接 / 模拟数据等思考标注不进页面;`fc_audit` 的 `internal-leak` 规则把这类泄漏标为 error,`fc_verify` 的 `dataSemantics` 也要求核对文案为业务语言。
 
 ## 安装
 
@@ -129,7 +130,7 @@
 - **模式与流程**:`method.js` / `fc_method` 把"沿用优先、先取舍、成组改、状态与交互不变量、真实取证、独立评审"固化为 create/refine 双路径。
 - **评估纠偏**:refine rubric 降低原创性权重并改锚点为业务定制;工艺与功能性升为高权重,不惩罚正确的系统继承。
 - **验收缺口**:`fc_verify` 把多宽度、四态、主流程、失败恢复、异步写就绪、状态位置、数据口径、破坏操作保护变成结构化证据义务。
-- **源码提示**:`fc_audit` 新增/细化 `heavy-dark-gradient`、`tiny-type`、`route-tab-remount`、`failure-recovery-missing`,并收窄 `url-state-missing`,避免把局部页签硬塞进 URL。
+- **源码提示**:`fc_audit` 新增/细化 `heavy-dark-gradient`、`tiny-type`、`route-tab-remount`、`failure-recovery-missing`,并收窄 `url-state-missing`,避免把局部页签硬塞进 URL;新增 `internal-leak`,把字段名 / 接口路径 / 调试数据 / 思考标注进 UI 标为 error。
 - **设计方向**:`light` 增加沿用项目 tokens 的说明与 `method` 链接,保持参考而非皮肤。
 
 ## 局限(诚实说明)
