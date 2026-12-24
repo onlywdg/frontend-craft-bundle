@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { runAudit, validateTradeoff, evaluationRubric, runEvaluation } from '../audit.js'
 import { getPreset } from '../presets.js'
 import { resolveMode, getMethod, validateVerification } from '../method.js'
@@ -284,4 +285,9 @@ test('verification gate rejects partial viewports, missing required states and f
   const thinEvidence = validVerification()
   thinEvidence.checks.dataSemantics.evidence = '已核对'
   assert.equal(validateVerification(thinEvidence).passed, false)
+})
+
+test('manifest engines.dsh accepts the DSH 0.4.0-alpha.1 line while keeping 0.3', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.engines.dsh, '^0.3.0-rc.3 || ^0.4.0-alpha.1')
 })

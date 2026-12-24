@@ -1,6 +1,6 @@
 {
   "name": "@wangdinguo/frontend-craft",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "type": "module",
   "description": "Frontend Craft: dual-mode create/refine UI method, information-tradeoff gate, static audit, real-browser verification gate, design presets and context-aware independent evaluation for DSH",
   "license": "MIT",
@@ -21,7 +21,7 @@
     "anti-slop"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.3"
+    "dsh": "^0.3.0-rc.3 || ^0.4.0-alpha.1"
   },
   "exports": {
     ".": "./index.js",
