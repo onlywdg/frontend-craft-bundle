@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { runAudit, validateTradeoff, evaluationRubric, runEvaluation } from '../audit.js'
 import { getPreset } from '../presets.js'
 import { resolveMode, getMethod, validateVerification } from '../method.js'
+import { getTierPlan } from '../tier.js'
 
 const ruleIds = (result) => result.findings.map((item) => item.rule)
 
@@ -103,6 +104,74 @@ test('internal implementation leaking into UI copy is flagged; business language
     'all',
   )
   assert.ok(!ruleIds(clean).includes('internal-leak'))
+})
+
+test('reasoning / tool-call traces rendered into UI copy are internal leaks', () => {
+  for (const source of [
+    '<p>模型推理过程：先读招标文件再写响应</p>',
+    '<span>正在调用工具：search_assets</span>',
+    '<div>AI 变更说明：重写了第 3 段</div>',
+    '<div><think>hidden chain of thought</think></div>',
+  ]) {
+    const result = runAudit(source, 'all')
+    assert.ok(ruleIds(result).includes('internal-leak'), source)
+  }
+  const clean = runAudit('<p>正在生成第 2 节，约需 30 秒</p>', 'all')
+  assert.ok(!ruleIds(clean).includes('internal-leak'))
+})
+
+test('displacement motion without prefers-reduced-motion fallback is reported as info', () => {
+  const flagged = runAudit(
+    '.panel { transition: width 260ms ease; } @keyframes slide { from { transform: translateX(-40px); } }',
+    'visual',
+  )
+  const rule = flagged.findings.find((item) => item.rule === 'reduced-motion-missing')
+  assert.ok(rule)
+  assert.equal(rule.severity, 'info')
+
+  const fine = runAudit(
+    '@media (prefers-reduced-motion: reduce) { .panel { transition: none; } } .panel { transition: width 260ms ease; }',
+    'visual',
+  )
+  assert.ok(!ruleIds(fine).includes('reduced-motion-missing'))
+
+  const colorOnly = runAudit('.btn { transition: background-color .15s ease, color .15s ease; }', 'visual')
+  assert.ok(!ruleIds(colorOnly).includes('reduced-motion-missing'))
+})
+
+test('refine method ships prototype gate, interaction pattern cards and optional proof obligations', () => {
+  const refine = getMethod('refine', '优化既有标书编辑页')
+  assert.ok(refine.steps.length >= 8)
+  assert.match(refine.steps.map((step) => step.stage).join('\n'), /原型确认/)
+  assert.equal(refine.proofObligations.length, 8)
+  assert.deepEqual(refine.optionalProofObligations.map((item) => item.key), [
+    'unsavedGuard',
+    'viewConsistency',
+    'motionQuality',
+  ])
+  assert.equal(refine.interactionPatterns.length, 8)
+  const keys = refine.interactionPatterns.map((card) => card.key)
+  for (const key of [
+    'inline-push-rail',
+    'compact-expand-rows',
+    'collapsible-chrome',
+    'light-default-heavy-on-demand',
+    'direct-edit',
+    'unsaved-guard-matrix',
+    'single-source-views',
+    'motion-spring',
+  ]) {
+    assert.ok(keys.includes(key), key)
+  }
+  assert.match(refine.principles.join('\n'), /先量再改|先原型后落地/)
+  assert.match(refine.antiPatterns.join('\n'), /常驻大栏|把编辑藏在/)
+})
+
+test('standard and deep tiers gate prototype confirmation; fast stays lean', () => {
+  assert.match(getTierPlan('standard').steps.join('\n'), /原型确认/)
+  assert.match(getTierPlan('deep').steps.join('\n'), /原型确认/)
+  assert.match(getTierPlan('fast').skip.join('\n'), /Demo/)
+  assert.ok(getTierPlan('fast').steps.length <= 3)
 })
 
 test('tradeoff gate still requires real reduction and a budget', () => {
@@ -287,7 +356,40 @@ test('verification gate rejects partial viewports, missing required states and f
   assert.equal(validateVerification(thinEvidence).passed, false)
 })
 
+test('optional proof checks are validated when submitted without breaking the 8-check baseline', () => {
+  assert.equal(validateVerification(validVerification()).passed, true)
+
+  const withOptional = validVerification()
+  withOptional.checks.unsavedGuard = {
+    status: 'pass',
+    evidence: '切章、切卷册、切预览、重生成前均弹确认；取消保留改动，保存后重挂载且保存置灰',
+  }
+  withOptional.checks.viewConsistency = {
+    status: 'pass',
+    evidence: '保存载荷不含自动编号，两视图归一后纯文本一致；定稿失效规则已实测',
+  }
+  withOptional.checks.motionQuality = {
+    status: 'pass',
+    evidence: '采样宽度先过冲约 4% 后收敛；中途反向可接住；reduced-motion 直接到位',
+  }
+  const ok = validateVerification(withOptional)
+  assert.equal(ok.passed, true)
+  assert.equal(ok.summary.checks.pass, 10)
+
+  const failed = validVerification()
+  failed.checks.unsavedGuard = {
+    status: 'fail',
+    evidence: '切卷册时未保存改动直接丢失，保存后保存按钮仍可反复点击',
+  }
+  assert.equal(validateVerification(failed).passed, false)
+
+  const thin = validVerification()
+  thin.checks.motionQuality = { status: 'pass', evidence: '已看' }
+  assert.equal(validateVerification(thin).passed, false)
+})
+
 test('manifest engines.dsh accepts the DSH 0.4.0-alpha.1 line while keeping 0.3', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(pkg.engines.dsh, '^0.3.0-rc.3 || ^0.4.0-alpha.1')
+  assert.ok(pkg.files.includes('patterns.js'))
 })

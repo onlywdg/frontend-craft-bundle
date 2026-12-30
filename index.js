@@ -124,7 +124,7 @@ const auditTool = {
   description:
     '视觉与交互反 slop 审计。每写完一个界面区块/页面后调用，把源码文本传进来。' +
     '机器扫描紫渐变、浅色后台中的深色大块、过小字号、Inter、假遥测、表演文案、卡片套娃、emoji、提前禁用提交、' +
-    '路由驱动的页签重挂载、失败态缺恢复、可分享状态未进 URL、缺空态、内部实现泄漏（字段名/接口路径/调试数据/思考标注进 UI）等候选问题，' +
+    '路由驱动的页签重挂载、失败态缺恢复、可分享状态未进 URL、缺空态、内部实现泄漏（字段名/接口路径/调试数据/推理过程与工具调用轨迹进 UI）、位移动效缺 reduced-motion 降级等候选问题，' +
     '返回带行号与修复建议的结构化清单。静态启发式，只提示候选问题，需人工确认，不能替代真实浏览器走查。',
   parameters: {
     type: 'object',
@@ -179,7 +179,8 @@ const methodTool = {
   description:
     '前端优化/创作方法。开始任务前调用，按模式取回阶段、关键动作、出口条件、证据义务与反模式。' +
     'create=从零创作新界面；refine=优化/重做既有界面或沿用已有设计系统（把既有系统当资产，不换肤、不逼视觉求异）。' +
-    'mode 可传 auto，按 context/target 自动判断。后续 fc_verify 与 fc_evaluate 必须沿用同一 mode。',
+    'mode 可传 auto，按 context/target 自动判断。后续 fc_verify 与 fc_evaluate 必须沿用同一 mode。' +
+    '同时返回 interactionPatterns：来自真实迭代的 8 张交互模式卡片（内联推挤轨、紧凑展开行、折叠 chrome、轻默认按需重型预览、直接编辑、未保存保护、同源多视图、弹簧动效）。',
   parameters: {
     type: 'object',
     properties: {
@@ -215,16 +216,19 @@ const checkEntrySchema = {
 const verificationChecksSchema = {
   type: 'object',
   description:
-    '8 项检查证据。primaryFlow/responsive 必须 pass；其余不适用可写 n/a 并说明，任何 fail 都不会通过。',
+    '8 项必填检查证据 + 3 项可选补充检查（unsavedGuard / viewConsistency / motionQuality）。primaryFlow/responsive 必须 pass；必填项不适用可写 n/a 并说明，任何 fail 都不会通过。',
   properties: {
     primaryFlow: { ...checkEntrySchema, description: '主任务闭环：真实浏览器完成核心任务并看到结果/下一步' },
     systemConsistency: { ...checkEntrySchema, description: '与既有设计系统/已验收页同族；同层表面成组同步' },
-    responsive: { ...checkEntrySchema, description: '多尺寸不溢出/不裁切/不孤字，主操作可见，纵向可滚' },
+    responsive: { ...checkEntrySchema, description: '多尺寸不溢出/不裁切/不孤字，主内容完整可见，主操作可见，纵向可滚' },
     failureRecovery: { ...checkEntrySchema, description: '空≠失败，失败有原因+重试，旧值清除，不伪装 0' },
     asyncWrite: { ...checkEntrySchema, description: '异步写前对象已成功读取；未就绪禁写，保存内再守卫' },
     stateLocation: { ...checkEntrySchema, description: '仅可分享筛选/分页进 URL，局部页签用组件态，无重挂载重复请求' },
     dataSemantics: { ...checkEntrySchema, description: '标签/单位/计数/Mock 对齐真实后端；文案为业务语言，无字段名/接口路径/调试数据/思考标注' },
     destructiveActions: { ...checkEntrySchema, description: '破坏操作有确认或撤销，后果明确' },
+    unsavedGuard: { ...checkEntrySchema, description: '（可选）未保存保护闭环：所有会离开/重载编辑器的入口有确认；保存后重挂载清 dirty' },
+    viewConsistency: { ...checkEntrySchema, description: '（可选）同源多视图：编辑/预览/导出同源；派生标题/编号不写回存储；双写快照有同步或失效规则' },
+    motionQuality: { ...checkEntrySchema, description: '（可选）动效质量：可中断、无闪烁、过冲克制、仅显式控件触发、reduced-motion 到位' },
   },
 };
 
@@ -235,6 +239,7 @@ const verifyTool = {
   description:
     '真实浏览器验证门禁。完成界面并实际走查后调用，提交证据：至少 3 个不同宽度视口（含 ≥1280 与 ≤1024）、' +
     'loading/empty/error/success 四态（不适用可 n/a+理由，但 success 必须 pass）以及 8 项检查（primaryFlow/responsive 必须 pass，其余可 n/a+理由）。' +
+    '可选补交 unsavedGuard / viewConsistency / motionQuality（编辑、多视图、自定义动效界面）。' +
     '机器校验证据结构是否完整、是否存在 fail/漏项；不能验证自报证据真实性，必须保留截图/请求记录/日志供人工抽查。',
   parameters: {
     type: 'object',
@@ -370,7 +375,7 @@ const fcCommand = {
 const STEERING = [
   '[Frontend Craft] 前端任务（创建/重做/审查/打磨界面、组件、表单、设置页、空状态等）时：先调 fc_plan(tier, mode, context) 定档位与精简步骤。',
   'tier: fast=快速小改(仅取舍门禁+一次审计),standard=常规(+真实浏览器验证，默认),deep=完整(+独立评估)。',
-  '写 UI 代码前必过 fc_tradeoff_gate；沿用既有设计系统与 tokens，不换肤。文案只说用户语言，字段/接口/调试/思考标注不进页面。纯后端任务不触发。',
+  '写 UI 代码前必过 fc_tradeoff_gate；沿用既有设计系统与 tokens，不换肤。文案只说用户语言，字段/接口/调试/思考标注不进页面。结构/交互大改先样例或可点击 Demo 确认；布局先量测，向重复 chrome 要空间，不缩字号不删功能。纯后端任务不触发。',
 ].join('\n');
 
 export const inject = ['tools'];

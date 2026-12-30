@@ -100,16 +100,17 @@ const VISUAL_RULES = [
   {
     id: 'internal-leak',
     severity: 'error',
-    message: '内部实现泄漏到用户文案：接口字段名 / 请求参数、调试数据或业务思考标注被渲染到界面',
+    message: '内部实现泄漏到用户文案：接口字段名 / 请求参数、调试数据、推理过程 / 工具调用轨迹或业务思考标注被渲染到界面',
     fix:
       '面向用户只呈现业务语言：把 userId / create_time 等字段映射成"用户 ID""创建时间"，不展示 /api 路径与 JSON 原文；' +
-      'TODO / 待对接 / 模拟数据 / 这里需要… 等开发标注只留在代码注释或文档，不进 UI；调试信息不渲染给用户。',
+      'TODO / 待对接 / 模拟数据 / 这里需要… 等开发标注只留在代码注释或文档，不进 UI；调试信息不渲染给用户。' +
+      '推理过程、工具调用入参出参、调用状态与"AI 改了什么"只留在日志/调试面板；工具调用轮的旁白不要留在正文，流式与定稿保持一致。',
     evaluate(source) {
       const text = String(source);
       const lines = text.split(/\r?\n/);
       const hits = [];
-      // 业务思考标注 / 开发备注泄漏到界面文案
-      const annotation = /TODO|FIXME|HACK|XXX|待对接|待补充|待替换|模拟数据|假数据|临时数据|占位符|先写死|写死|演示用|测试数据|接口返回|后端返回|请求参数|响应参数|这里(?:需要|应该|要|先)|注[：:][^\n]*(?:接口|后端|字段|mock)/i;
+      // 业务思考标注 / 开发备注 / 推理与工具轨迹泄漏到界面文案
+      const annotation = /TODO|FIXME|HACK|XXX|待对接|待补充|待替换|模拟数据|假数据|临时数据|占位符|先写死|写死|演示用|测试数据|接口返回|后端返回|请求参数|响应参数|这里(?:需要|应该|要|先)|注[：:][^\n]*(?:接口|后端|字段|mock)|推理过程|思考过程|思维链|chain[- ]of[- ]thought|工具调用轨迹|工具调用记录|工具调用日志|调用轨迹|AI\s*变更说明|模型推理|正在调用工具|工具执行结果|内部思考|<think>|<\/think>/i;
       // 后端字段名直接当作可见 label / title / placeholder
       const fieldAsLabel = /(?:label|title|placeholder|aria-label)\s*=\s*["'`](?:[a-z]+[A-Z]\w*|[a-z]+_[a-z_]+)["'`]/;
       // 中文文案里紧跟原始字段名
@@ -161,6 +162,27 @@ const VISUAL_RULES = [
     pattern: /[A-Z][A-Za-z]*\s*·\s*[A-Z][A-Za-z]*|[A-Z]{2,}\s*[—–]\s*[A-Za-z]|→\s*<\/|\bWORD\s*—/i,
     message: '模板装饰：中点分隔 / 大写标签 / 箭头后缀',
     fix: '删除" A · B · C "、"WORD — 片段"、链接后的 → 等顺手装饰',
+  },
+  {
+    id: 'reduced-motion-missing',
+    severity: 'info',
+    message: '存在位移动效 / 弹簧动画，但同一段源码未见 prefers-reduced-motion 降级',
+    fix:
+      '用 @media (prefers-reduced-motion: reduce) 取消位移动画或直接到位；JS 弹簧 / rAF 读取 matchMedia 后跳过错冲。' +
+      '降级只是关动效，不隐藏控件、不砍功能。',
+    evaluate(source) {
+      const text = String(source);
+      if (/prefers-reduced-motion/i.test(text)) return [];
+      const motionLine = /@keyframes|requestAnimationFrame\s*\(|\bSpring\s*\(|new\s+\w*Spring\b|(?:transition|animation)[^{;\n]*:[^;\n]*(?:transform|width|height|left|right|margin|scale|translate)/i;
+      const hits = [];
+      for (const [i, line] of text.split(/\r?\n/).entries()) {
+        if (motionLine.test(line)) {
+          hits.push({ line: i + 1, text: line.trim().slice(0, 160) });
+          if (hits.length >= 2) break;
+        }
+      }
+      return hits;
+    },
   },
 ];
 
@@ -436,7 +458,7 @@ export const EVAL_RUBRICS = {
         weight: 2,
         high: true,
         anchor:
-          '同族表面（主卡/弹窗/状态/标签/按钮）成组一致；真实字号、对比与控件尺寸可读可点；弹窗/表格/多视口不裁切、无孤字或溢出，作用域正确',
+          '同族表面（主卡/弹窗/状态/标签/按钮）成组一致；真实字号、对比与控件尺寸可读可点；弹窗/表格/多视口不裁切、无孤字或溢出，作用域正确；自定义动效可打断、过冲克制并有 reduced-motion 降级',
       },
       {
         key: 'functionality',
@@ -444,7 +466,7 @@ export const EVAL_RUBRICS = {
         weight: 2,
         high: true,
         anchor:
-          '加载/空/失败/成功/权限可区分，空≠失败，失败不伪装 0 并给重试；异步写前对象已读取就绪，失败或切换时禁写并清旧值；局部页签不因路由重挂载重复请求；汇总标签/单位/Mock 对齐真实来源；破坏操作确认或可撤销',
+          '加载/空/失败/成功/权限可区分，空≠失败，失败不伪装 0 并给重试；异步写前对象已读取就绪，失败或切换时禁写并清旧值；局部页签不因路由重挂载重复请求；汇总标签/单位/Mock 对齐真实来源；破坏操作确认或可撤销；未保存修改在所有离开入口有确认、保存后重挂载清 dirty；同一内容的编辑/预览/导出同源一致，派生标题/编号不写回存储',
       },
     ],
     scale: EVAL_SCALE,

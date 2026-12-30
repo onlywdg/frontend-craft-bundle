@@ -2,6 +2,8 @@
 // workflows, and a structured real-browser verification gate.
 // Pure data + validation only: no network, no file reads or writes.
 
+import { INTERACTION_PATTERNS } from './patterns.js';
+
 const REFINE_CUES =
   /优化|重做|改造|精修|打磨|迭代|沿用|现有|已有|既有|存量|对齐|翻新|修缮|refine|redesign|optimiz|improve|rework|revamp|existing|legacy|align\b|iterate/i;
 
@@ -34,7 +36,7 @@ export const PROOF_OBLIGATIONS = [
   {
     key: 'responsive',
     label: '多尺寸不挤压',
-    question: '桌面 / 笔记本 / 紧凑视口逐一看过：无横向溢出或裁切、无孤字、按钮不换行挤压、弹窗头脚与主操作可见、纵向不被锁死。',
+    question: '桌面 / 笔记本 / 紧凑视口逐一看过：主内容（编辑器 / 纸面 / 表格）完整可见、无横向溢出或裁切、无孤字、按钮不换行挤压、弹窗头脚与主操作可见、纵向不被锁死。空间从重复 chrome 与常驻栏来，不缩字号、不删功能；必要时补 768 级宽度。',
     na: '不可标 n/a：至少覆盖 3 个不同宽度并记录结果。',
   },
   {
@@ -69,6 +71,30 @@ export const PROOF_OBLIGATIONS = [
   },
 ];
 
+// Optional evidence obligations: submitting them never blocks older callers
+// (the 8 required checks stay the pass/fail baseline), but any submitted
+// optional check is validated and a `fail` still blocks.
+export const OPTIONAL_PROOF_OBLIGATIONS = [
+  {
+    key: 'unsavedGuard',
+    label: '未保存保护闭环',
+    question: '有本地未保存修改的编辑界面：切对象 / 切父级 / 切路由 / 切预览 / 重新生成 / 批量 / 改写 / 刷新关闭等会离开或重载编辑器的入口都先确认；保存成功后 dirty 清除并重建编辑器，无多余确认。',
+    na: '界面没有本地未保存编辑态（无编辑器或每次即时保存）时可标 n/a 并说明。',
+  },
+  {
+    key: 'viewConsistency',
+    label: '同源多视图一致',
+    question: '同一内容的编辑 / 预览 / 导出多个视图来自同一事实：派生展示（自动标题 / 编号）只在视觉层补齐、不写回存储；若存在两个可写快照，有明确同步或失效规则并可验证。',
+    na: '界面只有单一视图或单一数据来源时可标 n/a 并说明。',
+  },
+  {
+    key: 'motionQuality',
+    label: '动效可控且克制',
+    question: '推挤 / 展开 / 折叠动效可中途反向、无闪烁抖动、过冲幅度小；只由显式控件触发；prefers-reduced-motion 下直接到位。',
+    na: '界面没有自定义过渡或弹簧动画时可标 n/a 并说明。',
+  },
+];
+
 export const REQUIRED_STATES = ['loading', 'empty', 'error', 'success'];
 const REQUIRED_CHECK_KEYS = PROOF_OBLIGATIONS.map((item) => item.key);
 
@@ -81,6 +107,12 @@ const PRINCIPLES = [
   '内部实现不外露：界面只说用户语言，字段名/接口路径/请求参数/调试信息/业务思考标注都不渲染到页面。',
   '不靠静态截图与自述验收：真实浏览器多尺寸/多态 + 可核对证据 + 独立评审。',
   '原创不等于视觉求异：沿用时看业务定制与取舍，而不是为了不同而不同。',
+  '先量再改：布局问题先量容器/主内容可用宽高与 chrome 占用，向重复入口和常驻栏要空间；不先缩字号、不先删功能。',
+  '先原型后落地：结构或交互大改先出方案→静态样例→可点击 Demo，用户确认后再接真实代码；原型阶段不动仓库。',
+  '默认轻量、按需增强：轻能力做默认，重型预览/编辑器显式开启并记住全局偏好；能直接操作的地方不再摆“编辑”模式入口。',
+  '可编辑就要守住未保存修改：所有会离开或重载编辑器的入口先确认，保存成功后重挂载清 dirty。',
+  '同源一致：同一内容的多个视图（编辑/预览/导出）必须来自同一事实；展示层派生的标题/编号不写回存储；双可写快照须约定同步或失效。',
+  '动效克制且可打断：推挤/展开只服务空间因果，可中途反向，不闪、过冲小；只让用户点的控件触发，不加全局收起手势。',
 ];
 
 const ANTI_PATTERNS = [
@@ -94,18 +126,26 @@ const ANTI_PATTERNS = [
   '把字段名/接口参数直接当文案：label 写 create_time、页面显示 /api 路径、渲染 JSON 原文或 TODO/待对接/模拟数据等思考标注。',
   '只截大屏或只看静态图：遗漏紧凑视口溢出、teleported 弹窗变量失效与按钮不可见。',
   '生成者自评或凭自述勾表过门禁：没有真实浏览器截图、请求记录与独立评审。',
+  '把空间从字号和功能里抠：chrome 叠了一层又一层、常驻大栏把主内容挤到最小可用宽度以下，却只会缩小字号或删功能。',
+  '大改交互直接改真仓库：不给样例与 Demo、不等确认，边写边猜；或用弹窗遮罩代替内联面板、点正文任意处也触发收起。',
+  '把编辑藏在“编辑正文 / 人工编写”按钮后面：可编辑纸面默认显示成只读预览；默认加载重型预览，全局偏好刷新即丢。',
+  '只保护切章的未保存修改：切卷册、切预览、重新生成/改写时静默丢稿；保存成功后编辑器不重挂载、dirty 不清。',
+  '同一内容的两个可写快照（原始稿 vs 导出 docx）没有同步或失效规则；把导出才补的标题/编号写回保存内容。',
+  '用夸张弹跳或长缓动做面板推挤、滑入叠淡入；无视 prefers-reduced-motion；用全局手势抢控件语义。',
 ];
 
 const REFINE_STEPS = [
   {
-    stage: '1. 侦察与契约',
-    goal: '先理解系统、任务与数据，不先选皮肤。',
+    stage: '1. 侦察、量测与契约',
+    goal: '先理解系统、任务与数据，并量出问题，不先选皮肤。',
     actions: [
       '读项目 AGENTS/设计规范，扫描既有已验收页面、组件和 tokens（色、字、圆角、控件高、状态色、弹窗形态）。',
       '读真实后端/service/mapper 或数据契约，确认字段、单位、汇总方式与空值含义。',
-      '列出用户指出的具体问题与不能破坏的既有约束。',
+      '按真实用户主路径真机走一遍：用真实账号与数据跑核心任务，记下摩擦点；列出用户指出的问题与不能破坏的既有约束。',
+      '布局/响应式问题先量再改：记录主内容可用宽高与最小可用宽度、常驻栏与顶部 chrome 占用，改后复测对比。',
+      '对照同一内容的所有视图与来源（原始数据、清洗展示稿、导出件），区分派生展示差异、渲染引擎差异与双写快照不同步。',
     ],
-    exitCriteria: '能说出既有家族、真实数据口径、要解决的问题各自是什么。',
+    exitCriteria: '能说出既有家族、真实数据口径、问题根因与量测数字。',
   },
   {
     stage: '2. 定主任务与范围',
@@ -123,48 +163,65 @@ const REFINE_STEPS = [
     actions: [
       '写任何 UI 代码前调用 fc_tradeoff_gate，把所有候选信息逐项标为 keep / aggregate / collapse / drop 并写理由。',
       '主区域先保留核心指标/任务；完整字段进详情弹窗；低频操作收进“更多”。',
-      '预算不够先删重复说明、合并口径、折叠明细，不先缩字号。',
+      '同一事实/动作只保留一个入口，重复入口先删；预算不够先删重复说明、合并口径、折叠明细，不先缩字号。',
     ],
     exitCriteria: '门禁通过，且有真实的聚合/折叠/删除。',
   },
   {
-    stage: '4. 成组改造视觉家族',
-    goal: '在既有系统内修正层级与可读性，并同步整组表面。',
+    stage: '4. 原型确认（结构/交互大改先样例与 Demo）',
+    goal: '先让用户看到并玩到方案，再决定是否动真实代码。',
     actions: [
-      '先复用项目 tokens/组件；缺的用所选方向参考值，不覆盖品牌与既有组件。',
-      '需要提亮/压低时，把主卡、汇总条、弹窗 hero、标签、按钮、进度条、关闭按钮一起成组调整；保留单一强调色与清晰主次。',
-      '检查真实字号下限、对比度、控件高度与间距；确保弹窗 teleported 后主题变量仍在正确作用域。',
+      '小改可直接实现；结构、布局或交互大改先出方案（现状 + 量测 + 取舍 + 目标），不先改代码。',
+      '要确认视觉时先出高保真静态样例，覆盖目标视口（如 1440/1280/1024/768）与关键状态（默认/展开/折叠/空态）；沿用既有 tokens，不另起风格。',
+      '交互与手感（推挤/展开/折叠/动效）先做可点击 Demo（独立静态页，不接真实仓库）；按用户反馈逐条改，确认后再接入真实代码。',
+      '形态选择参考返回的 interactionPatterns 卡片（内联推挤轨、紧凑展开行、折叠 chrome、轻默认按需重型预览、直接编辑、未保存保护、同源多视图、弹簧动效）。',
     ],
-    exitCriteria: '改后的表面同族一致，可读可点，无“只改了一张卡”的孤例。',
+    exitCriteria: '用户确认样例/Demo，或任务确为小改可直接实现。',
   },
   {
-    stage: '5. 状态机与交互不变量',
+    stage: '5. 成组改造视觉家族与空间分配',
+    goal: '在既有系统内修正层级、空间与可读性，并同步整组表面。',
+    actions: [
+      '先复用项目 tokens/组件；缺的用所选方向参考值，不覆盖品牌与既有组件。',
+      '空间先向重复 chrome 与常驻栏要：合并/折叠重复横条、去重入口；常驻大侧栏可改窄轨 + 内联滑出面板（推挤主内容），不缩字号、不删功能；同层表面成组同步。',
+      '需要提亮/压低时，把主卡、汇总条、弹窗 hero、标签、按钮、进度条、关闭按钮一起成组调整；保留单一强调色与清晰主次。',
+      '默认轻量、按需增强：重型预览显式切换才加载，偏好全局持久；可编辑内容直接可编辑，不再摆“编辑正文/人工编写”入口；折叠 chrome 默认展开、退出复位。',
+      '检查真实字号下限、对比度、控件高度与间距；确保弹窗 teleported 后主题变量仍在正确作用域。',
+    ],
+    exitCriteria: '改后的表面同族一致，可读可点，主内容拿到更多空间且无孤例。',
+  },
+  {
+    stage: '6. 状态机与交互不变量',
     goal: '让交互和数据在异常路径同样正确。',
     actions: [
       '补齐加载/空/失败/成功（必要时无权限）并使它们视觉可辨；空态给重置/新增等下一步，失败给原因+重试。',
       '确认局部页签与可分享查询的状态归属：页签用组件态，筛选/分页进 URL 前先确认路由变化不会重挂载整页；实测请求次数。',
       '异步写先成功读取当前对象；加载中/失败/对象切换时禁写、保存内再守卫、失败清旧值并给恢复路径。',
+      '编辑态用 computed 从权限/锁定/读取状态派生；所有会离开/重载编辑器的入口（切对象/父级/路由/预览/重生成/批量/改写/刷新关闭）都要有未保存确认；保存成功后重读并重挂载（nonce/版本键），dirty 清零、保存按钮回禁。',
+      '同一内容多视图同源：展示层派生的标题/编号/行距只在视觉层补齐，不写回存储；双可写快照要有同步或失效规则；流式/生成内容只上屏用户结果，过程与内部术语不外泄。',
       '对齐标签、单位、Mock 与真实统计口径；文案用业务语言，字段名/接口路径/思考标注不进页面；破坏性操作补确认或撤销。',
     ],
     exitCriteria: '每条证据义务都有实现与实测位置，而不是口头“已处理”。',
   },
   {
-    stage: '6. 真实浏览器取证并过 fc_verify',
+    stage: '7. 真实浏览器取证并过 fc_verify',
     goal: '用真实运行结果而不是静态截图证明完成。',
     actions: [
-      '在至少 3 个不同宽度真实视口走查主流程（覆盖桌面、笔记本与紧凑端；既有一个 ≥1280，也有一个 ≤1024）。',
+      '在至少 3 个不同宽度真实视口走查主流程（覆盖桌面、笔记本与紧凑端；既有一个 ≥1280，也有一个 ≤1024；移动/桌面 C 端必要时补 768）。',
       '逐项覆盖 loading / empty / error / success，抽看失败与恢复、读失败后禁写、对象切换、破坏操作、弹窗主按钮与选中态。',
-      '记录请求次数/参数与真实口径对照；保留截图、请求记录或测试日志，调用 fc_verify 提交结构化证据。',
+      '除截图外做量测断言：容器 clientWidth/scrollWidth、主内容最小可用宽度与 chrome 高度、page_errors 为空；保存/切换流程可用请求拦截 + 状态断言验证（toast、按钮禁用、重挂载），必要时不改库。',
+      '自定义动效采样宽度/缩放随时间（峰值、过冲、收敛）；验证中途反向、键盘（Enter/Space/Esc）、aria-expanded、reduced-motion 与刷新持久化。',
+      '记录请求次数/参数与真实口径对照；保留截图、请求记录或测试日志，调用 fc_verify 提交结构化证据（可选补交 unsavedGuard / viewConsistency / motionQuality）。',
     ],
     exitCriteria: 'fc_verify 返回 passed=true；任何 fail 修复后重新取证。',
   },
   {
-    stage: '7. 独立评估、修复复审与人工终审',
+    stage: '8. 独立评估、修复复审与人工终审',
     goal: '修正生成者自评偏差，并完成人的最终判断。',
     actions: [
       '用 fc_evaluate(mode="refine") 取 rubric，交未参与生成的独立 subagent 按同一 mode 评分。',
       '低分项与阻塞项修复后，让同一独立评估者复审；不要把分数填回给生成者自评。',
-      '品牌一致性、信息重点与文案语气由人工终审。',
+      '把未保存保护、同源多视图与动效质量作为评审重点；品牌一致性、信息重点与文案语气由人工终审。',
     ],
     exitCriteria: '独立评分通过或修改项闭环，人工终审完成。',
   },
@@ -236,14 +293,17 @@ export function getMethod(mode, context = '') {
     antiPatterns: ANTI_PATTERNS,
     steps: refine ? REFINE_STEPS : CREATE_STEPS,
     proofObligations: PROOF_OBLIGATIONS,
+    optionalProofObligations: OPTIONAL_PROOF_OBLIGATIONS,
+    interactionPatterns: INTERACTION_PATTERNS,
     verificationCall: {
       tool: 'fc_verify',
       mode: resolved,
       required: ['target', 'mode', 'viewports', 'states', 'checks'],
+      optionalChecks: OPTIONAL_PROOF_OBLIGATIONS.map((item) => item.key),
       note: '证据是结构化自报，工具不验证其真实性；保留截图、请求记录与测试日志供人工抽查。',
     },
     next: refine
-      ? '先完成阶段 1 的侦察与契约；写 UI 前调用 fc_tradeoff_gate；验收时 fc_verify 与 fc_evaluate 都传 mode="refine"。'
+      ? '先完成阶段 1 的侦察、量测与契约；写 UI 前调用 fc_tradeoff_gate；结构/交互大改先样例与可点击 Demo 确认；验收时 fc_verify 与 fc_evaluate 都传 mode="refine"。'
       : '先完成阶段 1 的方向与硬约束；写 UI 前调用 fc_tradeoff_gate；验收时 fc_verify 与 fc_evaluate 都传 mode="create"。',
   };
 }
@@ -358,7 +418,7 @@ export function validateVerification(input = {}) {
 
   // --- Named proof obligations ---
   if (Object.keys(checks).length === 0) {
-    feedback.push('缺少 checks：提交 8 项检查证据（不适用项写 n/a 与理由）');
+    feedback.push('缺少 checks：提交 8 项必填检查证据（不适用项写 n/a 与理由）；另可选 unsavedGuard / viewConsistency / motionQuality');
   }
   for (const key of REQUIRED_CHECK_KEYS) {
     const item = checks[key];
@@ -378,6 +438,28 @@ export function validateVerification(input = {}) {
     if (status === 'n/a' && ['primaryFlow', 'responsive'].includes(key)) {
       feedback.push(`checks.${key} 必须实测通过，不能标 n/a`);
     }
+  }
+
+  // Optional checks: omission is fine (keeps older callers valid), but any
+  // submitted optional check follows the same evidence rules and a `fail`
+  // still blocks.
+  for (const item of OPTIONAL_PROOF_OBLIGATIONS) {
+    const key = item.key;
+    const entry = checks[key];
+    if (entry === undefined) continue;
+    if (!entry || typeof entry !== 'object') {
+      feedback.push(`checks.${key} 不是有效对象（可选检查，提交时须为 {status, evidence}）`);
+      continue;
+    }
+    const status = normalizeStatus(entry.status);
+    const evidence = evidenceOf(entry);
+    if (!['pass', 'fail', 'n/a'].includes(status)) {
+      feedback.push(`checks.${key}.status 须为 pass / fail / n/a`);
+    }
+    if (evidence.length < 8) {
+      feedback.push(`checks.${key}.evidence 至少 8 个字，写清已验证事实或为何不适用`);
+    }
+    if (status === 'fail') feedback.push(`检查项 ${key} 未通过：${evidence || '未写原因'}`);
   }
 
   const checkList = Object.values(checks).filter((c) => c && typeof c === 'object');
